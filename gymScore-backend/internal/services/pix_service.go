@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"time"
 
 	"gymScore-backend/internal/models"
@@ -19,6 +20,8 @@ type AsaasGateway interface {
 	// Valores sempre em centavos (o cliente monta o decimal exato, sem float).
 	CriarCobrancaPix(customerName, cpf string, valorCentavos int64, description, externalReference string) (*models.AsaasPaymentResponse, error)
 	BuscarPixQrCode(paymentID string) (*models.AsaasPixQrCodeResponse, error)
+	// BuscarPixQrCodeUmaVez: uma única tentativa, sem retry (reaproveitamento de cobrança).
+	BuscarPixQrCodeUmaVez(paymentID string) (*models.AsaasPixQrCodeResponse, error)
 	BuscarStatusPagamento(paymentID string) (string, error)
 	SimularRecebimento(paymentID string, valorCentavos int64) error
 	// CriarTransferenciaPix: o erro deve permitir client.ErroDefinitivo (4xx) x ambíguo (resto).
@@ -32,6 +35,8 @@ type PIXService interface {
 	// ConsultarPagamento confirma por polling no Asaas; só o dono do depósito enxerga.
 	ConsultarPagamento(userID uint, asaasID string) (*models.TransacaoResponse, error)
 	SimularPagamento(userID uint, asaasID string) error
+	// BuscarQrCode devolve o QR de um depósito pending do usuário; 503 `qr_indisponivel` se o Asaas falhar.
+	BuscarQrCode(userID uint, asaasID string) (*models.PIXResponse, error)
 	// ConfirmarRecebimento / EstornarRecebimento são o caminho do webhook (token já validado).
 	ConfirmarRecebimento(asaasID string) error
 	EstornarRecebimento(asaasID string) error
@@ -172,6 +177,16 @@ func (s *pixService) GerarPagamento(userID uint, req models.PIXRequest) (*models
 		return nil, erroNaoEncontrado("usuário não encontrado")
 	}
 
+	// Anti-duplicidade: o usuário que repete o pedido (ex.: front que falhou ao mostrar o QR) recebe a
+	// cobrança pending recente de mesmo valor em vez de uma nova.
+	recente, err := s.transacaoRepo.BuscarDepositoPendenteRecente(usuario.ID, req.ValorCentavos, time.Now().Add(-prazoReaproveitarCobranca))
+	if err != nil {
+		return nil, err
+	}
+	if recente != nil && recente.AsaasPaymentID != nil {
+		return s.respostaPix(*recente.AsaasPaymentID, false), nil
+	}
+
 	// A linha local (pending, sem cobrança) nasce ANTES da cobrança: se o processo cair depois de
 	// criar a cobrança, a externalReference "deposito-<id>" a liga a esta linha, e a reconciliação
 	// marca como failed as linhas que ficaram sem cobrança.
@@ -195,17 +210,52 @@ func (s *pixService) GerarPagamento(userID uint, req models.PIXRequest) (*models
 	if err := s.transacaoRepo.VincularCobranca(t.ID, payment.ID); err != nil {
 		return nil, fmt.Errorf("falha ao salvar transação: %w", err)
 	}
-	qrCode, err := s.asaas.BuscarPixQrCode(payment.ID)
-	if err != nil {
-		return nil, fmt.Errorf("falha ao obter QR Code PIX: %w", err)
-	}
+	// A cobrança já existe e fica pending (a reconciliação a credita quando for paga): falha só do QR
+	// NÃO vira erro — o front busca o QR depois e, no sandbox, ainda consegue simular o pagamento.
+	return s.respostaPix(payment.ID, true), nil
+}
 
+// prazoReaproveitarCobranca: janela em que um novo pedido de mesmo valor reaproveita a cobrança pending.
+const prazoReaproveitarCobranca = 10 * time.Minute
+
+const mensagemQRIndisponivel = "QR Code ainda não disponível. Tente gerar novamente em instantes."
+
+// respostaPix busca o QR da cobrança; se falhar, devolve qr_disponivel=false (nunca erro).
+// comRetry=false faz uma única tentativa (cobrança reaproveitada: não repete a espera de ~30s).
+func (s *pixService) respostaPix(asaasID string, comRetry bool) *models.PIXResponse {
+	buscar := s.asaas.BuscarPixQrCode
+	if !comRetry {
+		buscar = s.asaas.BuscarPixQrCodeUmaVez
+	}
+	qr, err := buscar(asaasID)
+	if err != nil {
+		log.Printf("[PIX] QR Code da cobrança %s indisponível: %v", asaasID, err)
+		return &models.PIXResponse{AsaasPaymentID: asaasID, QRDisponivel: false, Mensagem: mensagemQRIndisponivel}
+	}
 	return &models.PIXResponse{
-		QRCodeBase64:   qrCode.EncodedImage,
-		Payload:        qrCode.Payload,
-		ExpirationDate: qrCode.ExpirationDate,
-		AsaasPaymentID: payment.ID,
-	}, nil
+		QRCodeBase64: qr.EncodedImage, Payload: qr.Payload, ExpirationDate: qr.ExpirationDate,
+		AsaasPaymentID: asaasID, QRDisponivel: true,
+	}
+}
+
+// CodigoQRIndisponivel é o `codigo` do 503 quando o Asaas não devolve o QR.
+const CodigoQRIndisponivel = "qr_indisponivel"
+
+func (s *pixService) BuscarQrCode(userID uint, asaasID string) (*models.PIXResponse, error) {
+	t, err := s.depositoDoUsuario(userID, asaasID)
+	if err != nil {
+		return nil, err
+	}
+	if t.Status != models.TransacaoPending {
+		return nil, erroConflito("Este depósito não está mais pendente")
+	}
+	r := s.respostaPix(asaasID, true)
+	if !r.QRDisponivel {
+		e := erro(http.StatusServiceUnavailable, mensagemQRIndisponivel)
+		e.Codigo = CodigoQRIndisponivel
+		return nil, e
+	}
+	return r, nil
 }
 
 // prazoReconciliarDeposito: depósitos pending mais novos que isso ficam com o polling/webhook.

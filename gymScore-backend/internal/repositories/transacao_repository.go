@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"errors"
+	"time"
 
 	"gymScore-backend/internal/models"
 
@@ -22,6 +23,9 @@ type TransacaoRepository interface {
 	VincularCobranca(id uint, asaasPaymentID string) error
 	// FalharDeposito marca como failed um depósito pending (cobrança não criada). Não mexe em saldo.
 	FalharDeposito(id uint) error
+	// BuscarDepositoPendenteRecente devolve o depósito pending COM cobrança, do usuário, do mesmo valor,
+	// criado depois de `desde` (mais novo primeiro); nil se não houver.
+	BuscarDepositoPendenteRecente(idUsuario uint, valorCentavos int64, desde time.Time) (*models.Transacao, error)
 }
 
 type transacaoRepository struct {
@@ -73,4 +77,15 @@ func (r *transacaoRepository) FalharDeposito(id uint) error {
 	return r.db.Model(&models.Transacao{}).
 		Where("id = ? AND tipo = ? AND status = ?", id, models.TipoDeposito, models.TransacaoPending).
 		Update("status", models.TransacaoFailed).Error
+}
+
+func (r *transacaoRepository) BuscarDepositoPendenteRecente(idUsuario uint, valorCentavos int64, desde time.Time) (*models.Transacao, error) {
+	var t models.Transacao
+	err := r.db.Where("id_usuario = ? AND tipo = ? AND status = ? AND valor_centavos = ? AND asaas_payment_id IS NOT NULL AND created_at >= ?",
+		idUsuario, models.TipoDeposito, models.TransacaoPending, valorCentavos, desde).
+		Order("created_at DESC").First(&t).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &t, err
 }

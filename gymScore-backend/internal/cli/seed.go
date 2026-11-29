@@ -200,7 +200,11 @@ func (s *semeador) executar(taxaPct int) error {
 	if err := s.desafioAvancado(acad, i, taxaPct); err != nil {
 		return err
 	}
-	if err := services.RecalcularGymScoreNaTransacao(s.tx, []uint{atleta.ID, instr.ID, pend.ID}, s.agora); err != nil {
+	idsNivel, err := s.niveis(acad, i)
+	if err != nil {
+		return err
+	}
+	if err := services.RecalcularGymScoreNaTransacao(s.tx, append([]uint{atleta.ID, instr.ID, pend.ID}, idsNivel...), s.agora); err != nil {
 		return err
 	}
 
@@ -388,19 +392,14 @@ func (s *semeador) instrutor(idUsuario uint, cref, especialidade, status string,
 
 // saldoInicial credita o saldo do atleta comum pelo ledger (`ajuste`), só se ainda não houver o crédito do seed.
 func (s *semeador) saldoInicial(idUsuario uint) error {
-	var n int64
-	err := s.tx.Model(&models.Transacao{}).
-		Where("id_usuario = ? AND tipo = ? AND descricao = ?", idUsuario, models.TipoAjuste, descricaoSaldoSeed).
-		Count(&n).Error
-	if err != nil || n > 0 {
+	var antes int64
+	s.tx.Model(&models.Transacao{}).Where("id_usuario = ? AND tipo = ? AND descricao = ?", idUsuario,
+		models.TipoAjuste, descricaoSaldoSeed).Count(&antes)
+	if err := s.creditoSaldo(idUsuario, SaldoInicialSeedCentavos); err != nil {
 		return err
 	}
-	_, err = s.carteira.Creditar(s.tx, repositories.Lancamento{IDUsuario: idUsuario, Tipo: models.TipoAjuste,
-		ValorCentavos: SaldoInicialSeedCentavos, Descricao: descricaoSaldoSeed})
-	if err == nil {
-		s.res.SaldoCreditado = true
-	}
-	return err
+	s.res.SaldoCreditado = antes == 0
+	return nil
 }
 
 // desafio reaproveita o desafio aberto do seed (data futura, equipe de InstrutoresVagasSeed vagas) ou cria

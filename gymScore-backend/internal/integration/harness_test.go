@@ -160,6 +160,9 @@ func (a *asaasFake) CriarCobrancaPix(_, _ string, valor int64, _, _ string) (*mo
 	a.status[id] = "PENDING"
 	return &models.AsaasPaymentResponse{ID: id, Value: float64(valor) / 100, Status: "PENDING"}, nil
 }
+func (a *asaasFake) BuscarPixQrCodeUmaVez(id string) (*models.AsaasPixQrCodeResponse, error) {
+	return a.BuscarPixQrCode(id)
+}
 func (a *asaasFake) BuscarPixQrCode(string) (*models.AsaasPixQrCodeResponse, error) {
 	return &models.AsaasPixQrCodeResponse{EncodedImage: "x", Payload: "p"}, nil
 }

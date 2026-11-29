@@ -124,3 +124,66 @@ func TestCriarCobrancaPix_ValorExatoEReferencia(t *testing.T) {
 		t.Errorf("corpo inesperado: value=%s ref=%s", corpo["value"], corpo["externalReference"])
 	}
 }
+
+// clienteQR devolve um cliente com tempos curtos para testar a política de tentativas do QR.
+func clienteQR(url string) *AsaasClient {
+	c := clienteDeTeste(url, 5*time.Second)
+	c.timeoutQR = 100 * time.Millisecond
+	c.backoffQR = []time.Duration{time.Millisecond, time.Millisecond}
+	return c
+}
+
+func TestBuscarPixQrCode_FalhaUmaVezEDepoisOk(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		if n == 1 {
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"errors":[{"code":"invalid_action"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"encodedImage":"img","payload":"pay","expirationDate":"2026-12-01"}`))
+	}))
+	defer srv.Close()
+	qr, err := clienteQR(srv.URL).BuscarPixQrCode("pay_1")
+	if err != nil || qr.Payload != "pay" || n != 2 {
+		t.Fatalf("qr=%v err=%v tentativas=%d", qr, err, n)
+	}
+}
+
+func TestBuscarPixQrCode_TresTentativasEDesiste(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { n++; w.WriteHeader(400) }))
+	defer srv.Close()
+	if _, err := clienteQR(srv.URL).BuscarPixQrCode("pay_1"); err == nil || n != 3 {
+		t.Fatalf("esperava erro após 3 tentativas, err=%v n=%d", err, n)
+	}
+}
+
+func TestBuscarPixQrCode_NaoRepeteEm401403404(t *testing.T) {
+	for _, st := range []int{401, 403, 404} {
+		n := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { n++; w.WriteHeader(st) }))
+		if _, err := clienteQR(srv.URL).BuscarPixQrCode("pay_1"); err == nil || n != 1 {
+			t.Errorf("status %d: esperava 1 tentativa, n=%d err=%v", st, n, err)
+		}
+		srv.Close()
+	}
+}
+
+// Cada tentativa tem timeout próprio: resposta lenta estoura em timeoutQR, não no timeout geral.
+func TestBuscarPixQrCode_TimeoutPorTentativa(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		select {
+		case <-r.Context().Done():
+		case <-time.After(2 * time.Second):
+		}
+	}))
+	defer srv.Close()
+	ini := time.Now()
+	if _, err := clienteQR(srv.URL).BuscarPixQrCode("pay_1"); err == nil || n != 3 || time.Since(ini) > time.Second {
+		t.Fatalf("err=%v n=%d dur=%v", err, n, time.Since(ini))
+	}
+}

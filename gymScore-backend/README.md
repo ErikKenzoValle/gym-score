@@ -75,7 +75,7 @@ go run . seed-teste    # recusado com APP_ENV=production
 
 Cria ou atualiza (pelo e-mail, idempotente) contas fictícias `@gymscore.test`, todas com a senha `teste123`: atleta com
 saldo inicial (crédito `ajuste` pelo `CarteiraRepository`, uma única vez), atleta com modo instrutor aprovado e vinculado,
-atleta com pedido de instrutor pendente, academia aprovada com endereço estruturado e um desafio aberto (sem reserva),
+atleta com pedido de instrutor pendente, 10 atletas de nível 1 a 10 (`nivel01..10@gymscore.test`), academia aprovada com endereço estruturado e um desafio aberto (sem reserva),
 academia pendente e um superadmin. Tudo numa transação, com auditoria `cli_seed`. A tabela das contas está no
 [README da raiz](../README.md#contas-de-teste).
 

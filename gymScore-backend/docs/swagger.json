@@ -6088,6 +6088,21 @@
                 }
             }
         },
+        "/api/pagamento/pix/{asaas_id}/qrcode": {
+            "get": {
+                "description": "Só o dono, só depósito pending. 503 com codigo=qr_indisponivel quando o Asaas não devolve o QR.",
+                "produces": ["application/json"],
+                "tags": ["pagamento"],
+                "summary": "Obter o QR Code de um depósito PIX pendente",
+                "parameters": [{"type": "string", "description": "ID da cobrança no Asaas", "name": "asaas_id", "in": "path", "required": true}],
+                "responses": {
+                    "200": {"description": "OK", "schema": {"$ref": "#/definitions/utils.APIResponse"}},
+                    "404": {"description": "Not Found", "schema": {"$ref": "#/definitions/utils.APIResponse"}},
+                    "409": {"description": "depósito não está mais pendente", "schema": {"$ref": "#/definitions/utils.APIResponse"}},
+                    "503": {"description": "codigo=qr_indisponivel: Asaas não devolveu o QR", "schema": {"$ref": "#/definitions/utils.APIResponse"}}
+                }
+            }
+        },
         "/api/pagamento/pix/{asaas_id}/simular": {
             "post": {
                 "produces": [

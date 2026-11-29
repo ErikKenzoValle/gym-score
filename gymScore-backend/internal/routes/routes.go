@@ -239,6 +239,7 @@ func Setup(app *fiber.App, cfg *config.Config, h Controllers) {
 	// Pagamento PIX (Depósito de Saldo)
 	protected.Post("/pagamento/pix", h.PIX.GerarPagamento)
 	protected.Get("/pagamento/pix/:asaas_id", h.PIX.ConsultarPagamento)
+	protected.Get("/pagamento/pix/:asaas_id/qrcode", h.PIX.BuscarQrCode)
 	protected.Post("/pagamento/pix/:asaas_id/simular", h.PIX.SimularPagamento)
 
 	// Academia — tudo escopado pela academia do JWT (RequirePerfil + service)

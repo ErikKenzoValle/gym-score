@@ -2,6 +2,7 @@ package client
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,9 @@ type AsaasClient struct {
 	baseURL    string
 	apiKey     string
 	httpClient *http.Client
+	// Política do QR Code PIX (campos para os testes poderem encurtar os tempos).
+	timeoutQR time.Duration   // timeout de CADA tentativa
+	backoffQR []time.Duration // espera antes da 2ª, 3ª... tentativa (len+1 = nº de tentativas)
 }
 
 func NewAsaasClient(cfg *config.Config) *AsaasClient {
@@ -27,10 +31,16 @@ func NewAsaasClient(cfg *config.Config) *AsaasClient {
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},
+		timeoutQR: 10 * time.Second,
+		backoffQR: []time.Duration{1 * time.Second, 2 * time.Second},
 	}
 }
 
 func (c *AsaasClient) do(method, path string, body any) ([]byte, error) {
+	return c.doCtx(context.Background(), method, path, body)
+}
+
+func (c *AsaasClient) doCtx(ctx context.Context, method, path string, body any) ([]byte, error) {
 	var reqBody io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -40,7 +50,7 @@ func (c *AsaasClient) do(method, path string, body any) ([]byte, error) {
 		reqBody = bytes.NewReader(b)
 	}
 
-	req, err := http.NewRequest(method, c.baseURL+path, reqBody)
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reqBody)
 	if err != nil {
 		return nil, err
 	}
@@ -173,16 +183,44 @@ func (c *AsaasClient) CriarCobrancaPix(customerName, cpf string, valorCentavos i
 	return &resp, nil
 }
 
-// BuscarPixQrCode retorna o QR Code de uma cobrança PIX
+// BuscarPixQrCode retorna o QR Code de uma cobrança PIX. O endpoint do Asaas (principalmente no
+// sandbox) às vezes demora ~30s e responde 400 "erro desconhecido"; por isso cada tentativa tem
+// timeout próprio (timeoutQR) e há novas tentativas com backoff. 401/403/404 não são repetidos
+// (credencial inválida ou cobrança inexistente: repetir não muda nada).
 func (c *AsaasClient) BuscarPixQrCode(paymentID string) (*models.AsaasPixQrCodeResponse, error) {
-	data, err := c.do("GET", fmt.Sprintf("/v3/payments/%s/pixQrCode", paymentID), nil)
-	if err != nil {
-		return nil, fmt.Errorf("falha ao buscar QR Code PIX: %w", err)
+	var ultimoErro error
+	for tentativa := 0; tentativa <= len(c.backoffQR); tentativa++ {
+		if tentativa > 0 {
+			time.Sleep(c.backoffQR[tentativa-1])
+		}
+		resp, err := c.BuscarPixQrCodeUmaVez(paymentID)
+		if err == nil {
+			return resp, nil
+		}
+		ultimoErro = err
+		var e *ErroAsaas
+		if errors.As(err, &e) && (e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden || e.Status == http.StatusNotFound) {
+			break
+		}
+		log.Printf("[ASAAS] QR Code %s: tentativa %d/%d falhou: %v", paymentID, tentativa+1, len(c.backoffQR)+1, err)
 	}
+	return nil, fmt.Errorf("falha ao buscar QR Code PIX: %w", ultimoErro)
+}
 
+// BuscarPixQrCodeUmaVez faz UMA tentativa (timeout timeoutQR), sem retry: para quem não quer esperar o backoff.
+func (c *AsaasClient) BuscarPixQrCodeUmaVez(paymentID string) (*models.AsaasPixQrCodeResponse, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), c.timeoutQR)
+	defer cancel()
+	data, err := c.doCtx(ctx, "GET", fmt.Sprintf("/v3/payments/%s/pixQrCode", paymentID), nil)
+	if err != nil {
+		return nil, err
+	}
 	var resp models.AsaasPixQrCodeResponse
 	if err := json.Unmarshal(data, &resp); err != nil {
 		return nil, err
+	}
+	if resp.Payload == "" {
+		return nil, fmt.Errorf("QR Code sem payload na resposta")
 	}
 	return &resp, nil
 }

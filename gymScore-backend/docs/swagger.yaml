@@ -6403,6 +6403,38 @@ paths:
       summary: Consultar/confirmar depósito PIX (polling)
       tags:
       - pagamento
+  /api/pagamento/pix/{asaas_id}/qrcode:
+    get:
+      description: 'Só o dono, só depósito pending. 503 com codigo=qr_indisponivel quando
+        o Asaas não devolve o QR.'
+      parameters:
+      - description: ID da cobrança no Asaas
+        in: path
+        name: asaas_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "409":
+          description: depósito não está mais pendente
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "503":
+          description: 'codigo=qr_indisponivel: Asaas não devolveu o QR'
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+      summary: Obter o QR Code de um depósito PIX pendente
+      tags:
+      - pagamento
   /api/pagamento/pix/{asaas_id}/simular:
     post:
       parameters:
