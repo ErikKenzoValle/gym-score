@@ -13,6 +13,7 @@ type PIXController interface {
 	GerarPagamento(c *fiber.Ctx) error
 	ConsultarPagamento(c *fiber.Ctx) error
 	SimularPagamento(c *fiber.Ctx) error
+	BuscarQrCode(c *fiber.Ctx) error
 }
 
 type pixController struct {
@@ -102,4 +103,32 @@ func (ctrl *pixController) GerarPagamento(c *fiber.Ctx) error {
 		return responderErro(c, err)
 	}
 	return utils.Success(c, fiber.StatusOK, "PIX gerado com sucesso", response)
+}
+
+// BuscarQrCode godoc
+// @Summary     Obter o QR Code de um depósito PIX pendente
+// @Tags        pagamento
+// @Produce     json
+// @Param       asaas_id path string true "ID da cobrança no Asaas"
+// @Success     200 {object} utils.APIResponse
+// @Failure     404 {object} utils.APIResponse
+// @Failure     409 {object} utils.APIResponse "depósito não está mais pendente"
+// @Failure     503 {object} utils.APIResponse "codigo=qr_indisponivel: Asaas não devolveu o QR"
+// @Router      /api/pagamento/pix/{asaas_id}/qrcode [get]
+//
+// BuscarQrCode tenta de novo obter o QR; só o dono do depósito, só enquanto estiver pending.
+func (ctrl *pixController) BuscarQrCode(c *fiber.Ctx) error {
+	userID, ok := exigirUsuario(c)
+	if !ok {
+		return nil
+	}
+	asaasID := c.Params("asaas_id")
+	if asaasID == "" {
+		return utils.Error(c, fiber.StatusBadRequest, "ID do pagamento obrigatório")
+	}
+	resp, err := ctrl.pixService.BuscarQrCode(userID, asaasID)
+	if err != nil {
+		return responderErro(c, err)
+	}
+	return utils.Success(c, fiber.StatusOK, "QR Code obtido", resp)
 }

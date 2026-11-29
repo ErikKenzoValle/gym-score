@@ -1388,6 +1388,8 @@ var API = {
     // PIX / Depósito (valor em centavos)
     gerarPix: function(valorCentavos, cpf) { return _post('/api/pagamento/pix', { valor_centavos: valorCentavos, cpf: cpf }); },
     consultarPagamento: function(asaasId) { return _req('/api/pagamento/pix/' + encodeURIComponent(asaasId)); },
+    // Busca o QR de uma cobrança pending (404 não é seu, 409 não está pending, 503 qr_indisponivel). Sem timeout próprio: o backend pode levar ~30s
+    buscarQrPix: function(asaasId) { return _req('/api/pagamento/pix/' + encodeURIComponent(asaasId) + '/qrcode'); },
     simularPagamento: function(asaasId) { return _post('/api/pagamento/pix/' + encodeURIComponent(asaasId) + '/simular'); },
 
     // Carteira

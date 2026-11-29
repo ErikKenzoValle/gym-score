@@ -13,6 +13,7 @@ var asaasId = '';
 var pollTimer = null;
 var expiraEm = 0;
 var sandbox = false;
+var qrOk = false; // há QR/payload preenchidos na tela
 
 // Retorno ao fluxo de origem (ex.: /depositar?voltar=/desafios?id=7). Só caminhos internos.
 var destino = (function() {
@@ -80,22 +81,62 @@ $('stepValor').addEventListener('submit', async function(e) {
     if (!Valid.cpf(cpf)) { msg.className = 'gs-msg error show'; msg.textContent = 'Informe um CPF válido para gerar o PIX.'; if (!user.cpf) $('depCpf').focus(); return; }
     var btn = $('btnGerarPix');
     btnLoading(btn, true);
+    $('depAguarde').classList.add('show'); // o Asaas pode demorar ~30s para falhar o QR
     try {
         var d = (await API.gerarPix(valor, cpf)).data;
         asaasId = d.asaas_payment_id;
         valorPixCentavos = valor;
-        $('qrImg').src = 'data:image/png;base64,' + d.qrcode_base64;
-        $('pixPayload').textContent = d.payload;
         $('qrValor').textContent = fmtBRL(valor);
-        var exp = d.expiration_date ? new Date(d.expiration_date).getTime() : NaN;
-        expiraEm = (isFinite(exp) && exp > Date.now()) ? Math.min(exp, Date.now() + VALIDADE_MAX_MS) : Date.now() + VALIDADE_MAX_MS;
-        $('qrValidade').textContent = 'Válido até ' + new Date(expiraEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        aplicarQr(d);
+        if (!qrOk) mostrarAviso(d.mensagem || 'QR Code ainda não disponível. Tente gerar novamente em instantes.', 'error');
+        else mostrarAviso('');
         definirEstado('aguardando');
         mostrarPasso('stepQR');
         iniciarPolling();
     } catch (err) {
         msg.className = 'gs-msg error show';
         msg.textContent = mensagemErro(err);
+    }
+    $('depAguarde').classList.remove('show');
+    btnLoading(btn, false);
+});
+
+function mostrarAviso(texto, tipo) {
+    var el = $('qrAviso');
+    el.className = 'gs-msg' + (texto ? ' ' + tipo + ' show' : '');
+    el.textContent = texto || '';
+}
+
+// Preenche QR/payload/validade; sem QR esconde imagem e copiar. Sem expiração usa o teto
+function aplicarQr(d) {
+    qrOk = !!(d.qr_disponivel && d.qrcode_base64 && d.payload);
+    if (qrOk) {
+        $('qrImg').src = 'data:image/png;base64,' + d.qrcode_base64;
+        $('pixPayload').textContent = d.payload;
+    } else {
+        $('qrImg').removeAttribute('src');
+        $('pixPayload').textContent = '–';
+    }
+    $('qrBox').hidden = !qrOk;
+    var exp = d.expiration_date ? new Date(d.expiration_date).getTime() : NaN;
+    expiraEm = (isFinite(exp) && exp > Date.now()) ? Math.min(exp, Date.now() + VALIDADE_MAX_MS) : Date.now() + VALIDADE_MAX_MS;
+    $('qrValidade').textContent = 'Válido até ' + new Date(expiraEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+$('btnTentarQr').addEventListener('click', async function() {
+    var btn = this;
+    btnLoading(btn, true);
+    mostrarAviso('Buscando o QR Code… pode levar até 30s.', 'success');
+    try {
+        var d = (await API.buscarQrPix(asaasId)).data;
+        aplicarQr(d);
+        mostrarAviso('');
+        definirEstado('aguardando');
+    } catch (err) {
+        mostrarAviso(mensagemErro(err), 'error');
+        if (err.status === 409) { // não está mais pending: o polling define o desfecho
+            verificar();
+        }
     }
     btnLoading(btn, false);
 });
@@ -112,7 +153,9 @@ function definirEstado(estado) {
     $('btnNovoQR').hidden = estado !== 'expirado';
     $('btnSimular').hidden = !(sandbox && estado === 'aguardando');
     $('btnTrocar').hidden = estado === 'ok';
-    $('copyBtn').hidden = estado !== 'aguardando';
+    $('copyBtn').hidden = !(estado === 'aguardando' && qrOk);
+    $('btnTentarQr').hidden = !(estado === 'aguardando' && !qrOk);
+    if (estado !== 'aguardando') mostrarAviso('');
     if (estado === 'ok') $('btnConcluido').focus();
 }
 
@@ -146,7 +189,7 @@ $('copyBtn').addEventListener('click', function() {
         .then(function() { showToast('Código PIX copiado!', 'success'); })
         .catch(function() { showToast('Não foi possível copiar. Selecione o código manualmente.', 'error'); });
 });
-function voltarAoValor() { pararPolling(); asaasId = ''; mostrarPasso('stepValor'); }
+function voltarAoValor() { pararPolling(); asaasId = ''; qrOk = false; mostrarAviso(''); mostrarPasso('stepValor'); }
 $('btnTrocar').addEventListener('click', voltarAoValor);
 $('btnNovoQR').addEventListener('click', voltarAoValor);
 

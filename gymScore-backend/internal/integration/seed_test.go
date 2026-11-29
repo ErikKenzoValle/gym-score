@@ -53,6 +53,25 @@ func contagensSeed(t *testing.T) map[string]int64 {
 	db.Raw(`SELECT COUNT(*) FROM desafio_premio_posicoes pp JOIN desafios d ON d.id = pp.id_desafio
 		WHERE d.titulo IN ? OR d.titulo LIKE 'Histórico de teste:%'`, []string{cli.TituloDesafioSeed, cli.TituloDesafioAvancadoSeed}).Scan(&n)
 	c["divisoes"] = n
+	// contas por nível: usuários, pool de desafios, treinos e ledger
+	emN := make([]string, 0, 10)
+	for e := range cli.NiveisAlvoSeed() {
+		emN = append(emN, e)
+	}
+	db.Model(&models.Usuario{}).Where("email IN ?", emN).Count(&n)
+	c["niveis_usuarios"] = n
+	db.Model(&models.Desafio{}).Where("titulo LIKE 'Histórico níveis:%' AND status = 'encerrado'").Count(&n)
+	c["niveis_desafios"] = n
+	db.Raw(`SELECT COUNT(*) FROM desafio_participantes p JOIN desafios d ON d.id = p.id_desafio
+		WHERE d.titulo LIKE 'Histórico níveis:%'`).Scan(&n)
+	c["niveis_participacoes"] = n
+	db.Raw(`SELECT COUNT(*) FROM podio_desafios p JOIN desafios d ON d.id = p.id_desafio
+		WHERE d.titulo LIKE 'Histórico níveis:%'`).Scan(&n)
+	c["niveis_podios"] = n
+	db.Raw("SELECT COUNT(*) FROM treino_conclusoes tc JOIN usuarios u ON u.id = tc.id_usuario WHERE u.email IN ?", emN).Scan(&n)
+	c["niveis_treinos"] = n
+	db.Raw("SELECT COUNT(*) FROM transacoes t JOIN usuarios u ON u.id = t.id_usuario WHERE u.email IN ?", emN).Scan(&n)
+	c["niveis_transacoes"] = n
 	return c
 }
 
@@ -92,7 +111,9 @@ func TestSeedTeste_IdempotenteLoginsEConferencia(t *testing.T) {
 	}
 	want := map[string]int64{"usuarios": 5, "admins": 1, "academias": 2, "instrutores": 2, "desafios": 1, "transacoes": 1,
 		"desafios_avancados": 1, "historico": 6, "historico_participacoes": 8, "historico_podios": 8,
-		"treino_conclusoes": foto2["treino_conclusoes"], "divisoes": 3 + 5 + 8}
+		"treino_conclusoes": foto2["treino_conclusoes"], "divisoes": 3 + 5 + 8,
+		"niveis_usuarios": 10, "niveis_desafios": 30, "niveis_participacoes": 85, "niveis_podios": 48,
+		"niveis_treinos": foto2["niveis_treinos"], "niveis_transacoes": 10}
 	if foto2["treino_conclusoes"] < 150 {
 		t.Errorf("treinos do histórico: %d", foto2["treino_conclusoes"])
 	}
@@ -107,7 +128,7 @@ func TestSeedTeste_IdempotenteLoginsEConferencia(t *testing.T) {
 			t.Errorf("2ª execução recriou %s", c.Email)
 		}
 	}
-	if len(r2.Contas) != 6 {
+	if len(r2.Contas) != 16 {
 		t.Errorf("contas: %+v", r2.Contas)
 	}
 	if strings.Contains(out.String(), "@") && !strings.Contains(out.String(), "gymscore.test") {
@@ -120,6 +141,15 @@ func TestSeedTeste_IdempotenteLoginsEConferencia(t *testing.T) {
 	}
 	if d := divergencia(t, obs); d != antes {
 		t.Errorf("o seed mexeu na conferência do dashboard: divergência %d → %d", antes, d)
+	}
+
+	// contas por nível: o nível gravado é o nível alvo e o saldo inicial é de R$ 200
+	for email, alvo := range cli.NiveisAlvoSeed() {
+		var row struct{ Nivel, Saldo int64 }
+		db.Raw("SELECT nivel_gymscore AS nivel, saldo_centavos AS saldo FROM usuarios WHERE email = ?", email).Scan(&row)
+		if int(row.Nivel) != alvo || row.Saldo != 20000 {
+			t.Errorf("%s: nível %d (alvo %d), saldo %d", email, row.Nivel, alvo, row.Saldo)
+		}
 	}
 
 	// atleta comum: saldo só pelo ledger, modo atleta

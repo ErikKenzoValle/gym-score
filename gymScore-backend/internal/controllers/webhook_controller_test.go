@@ -94,6 +94,9 @@ func (p *pixFakeCompleto) GerarPagamento(uint, models.PIXRequest) (*models.PIXRe
 func (p *pixFakeCompleto) ConsultarPagamento(uint, string) (*models.TransacaoResponse, error) {
 	return nil, nil
 }
+func (p *pixFakeCompleto) BuscarQrCode(uint, string) (*models.PIXResponse, error) {
+	return nil, nil
+}
 func (p *pixFakeCompleto) SimularPagamento(uint, string) error   { return nil }
 func (p *pixFakeCompleto) ReconciliarDepositos(int) (int, error) { return 0, nil }
 

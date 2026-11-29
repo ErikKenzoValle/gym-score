@@ -83,6 +83,7 @@
             <p class="gs-hint" id="depCpfDica" style="margin-top:6px;">Sua conta não tem CPF cadastrado. O PIX exige o CPF de quem paga.</p>
         </div>
         <p id="depMsg" class="gs-msg" role="alert" style="margin-top:8px;"></p>
+        <p id="depAguarde" class="gs-msg" role="status" style="margin-top:8px;">Gerando PIX… pode levar até 30s. Não feche a página.</p>
         <button type="submit" class="gs-btn gs-btn-primary gs-btn-full" style="margin-top:16px;" id="btnGerarPix">Gerar QR Code PIX</button>
     </form>
 
@@ -90,13 +91,15 @@
     <section class="passo" id="stepQR" aria-label="Pagamento via PIX">
         <p class="qr-valor">Pague <strong id="qrValor">R$ 0,00</strong> via PIX</p>
         <p class="qr-validade" id="qrValidade"></p>
-        <div class="qr-container"><img id="qrImg" alt="QR Code PIX para pagamento" width="220" height="220"></div>
+        <p id="qrAviso" class="gs-msg" role="status" style="margin-top:12px;"></p>
+        <div class="qr-container" id="qrBox"><img id="qrImg" alt="QR Code PIX para pagamento" width="220" height="220"></div>
         <button type="button" class="copy-btn" id="copyBtn" aria-label="Copiar código PIX copia e cola">
             <span class="payload" id="pixPayload">–</span><span class="acao">Copiar</span>
         </button>
         <div class="status-box" id="statusBox" role="status"><span id="statusText">Aguardando pagamento…</span></div>
         <div class="acoes-col">
             <a class="gs-btn gs-btn-primary" id="btnConcluido" href="/menu" hidden>Continuar</a>
+            <button type="button" class="gs-btn gs-btn-primary" id="btnTentarQr" hidden>Tentar gerar QR de novo</button>
             <button type="button" class="gs-btn gs-btn-primary" id="btnNovoQR" hidden>Gerar outro QR Code</button>
             <button type="button" class="gs-btn gs-btn-secondary" id="btnSimular" hidden>Simular pagamento (sandbox)</button>
             <button type="button" class="gs-btn gs-btn-secondary" id="btnTrocar">Alterar valor</button>

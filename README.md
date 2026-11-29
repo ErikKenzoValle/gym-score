@@ -269,6 +269,21 @@ Cada execução grava a auditoria `cli_seed`. Todas as contas usam a senha **`te
 | `academia.pendente@gymscore.test` | `teste123` | Academia **pendente de aprovação** | Aviso "cadastro em análise" nas telas de gestão; aprovar/rejeitar pelo painel admin. |
 | `admin@gymscore.test` | `teste123` | **Superadmin** do painel (tabela `administradores`) | Login em `/admin/login`, conferência financeira, aprovações, saques, moderação, auditoria (inclusive as linhas `cli_seed`). |
 
+**Contas por Nível GymScore** (todas `teste123`, saldo inicial de R$ 200,00 por `ajuste`, treinos `SEEDN01`..`SEEDN10` e um pool de 30 desafios encerrados gratuitos "Histórico níveis: ..." da Academia Teste, até ~3 anos atrás):
+
+| E-mail | Nome / @ | Pontos | Nível |
+|---|---|---|---|
+| `nivel01@gymscore.test` | Lia Novata / lia_n1 | 8 | 1 |
+| `nivel02@gymscore.test` | Bruno Começo / bruno_n2 | 35 | 2 |
+| `nivel03@gymscore.test` | Carla Ritmo / carla_n3 | 70 | 3 |
+| `nivel04@gymscore.test` | Diego Passo / diego_n4 | 135 | 4 |
+| `nivel05@gymscore.test` | Elisa Firme / elisa_n5 | 220 | 5 |
+| `nivel06@gymscore.test` | Fábio Forte / fabio_n6 | 330 | 6 |
+| `nivel07@gymscore.test` | Gabi Veloz / gabi_n7 | 460 | 7 |
+| `nivel08@gymscore.test` | Hugo Garra / hugo_n8 | 670 | 8 |
+| `nivel09@gymscore.test` | Íris Elite / iris_n9 | 945 | 9 |
+| `nivel10@gymscore.test` | João Lenda / joao_n10 | 1410 | 10 |
+
 Fora do seed, o painel exige senha de admin com no mínimo 12 caracteres (CLI e troca de senha); a senha curta do admin
 de teste só existe porque o seed é proibido em produção.
 
